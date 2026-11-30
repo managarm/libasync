@@ -409,6 +409,7 @@ public:
 	race_and_cancel_operation(race_and_cancel_sender<Functors...> s, Receiver r)
 	: r_{std::move(r)}, ops_{make_operations_tuple(std::move(s))}, n_done_{0} { }
 
+	// Callers rely on the branches being started in order (see the documentation).
 	void start() {
 		(execution::start(ops_.template get<Is>()), ...);
 	}
