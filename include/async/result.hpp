@@ -6,6 +6,7 @@
 
 #include <async/basic.hpp>
 #include <async/run-queue.hpp>
+#include <frg/container_of.hpp>
 
 namespace async {
 
@@ -325,6 +326,25 @@ struct result_operation final : private result_continuation<T> {
 		auto promise = &h.promise();
 		promise->cont_ = this;
 		promise->rq_ = run_queue_from_env(execution::get_env(receiver_));
+#ifndef LIBASYNC_CUSTOM_PLATFORM
+		// Like resumptions, the start runs on the coroutine's run queue.
+		// Without a run queue, the coroutine runs inline.
+		if(promise->rq_ && !promise->rq_->immediately_runnable()) {
+			rqi_.setup([] (run_queue_item *base) {
+				auto self = frg::container_of(base, &result_operation::rqi_);
+				self->run_();
+			});
+			promise->rq_->post(&rqi_);
+			return;
+		}
+#endif
+		run_();
+	}
+
+private:
+	void run_() {
+		auto h = s_.h_;
+		auto promise = &h.promise();
 		h.resume();
 		auto cfp = promise->cfp_.exchange(coroutine_cfp::past_start, std::memory_order_relaxed);
 		if(cfp == coroutine_cfp::past_suspend) {
@@ -334,7 +354,6 @@ struct result_operation final : private result_continuation<T> {
 		}
 	}
 
-private:
 	void resume() override {
 		async::execution::set_value(receiver_, std::move(value()));
 	}
@@ -344,6 +363,9 @@ private:
 
 	result<T> s_;
 	R receiver_;
+#ifndef LIBASYNC_CUSTOM_PLATFORM
+	run_queue_item rqi_;
+#endif
 };
 
 // Specialization for coroutines without results.
@@ -361,6 +383,25 @@ struct result_operation<void, R> final : private result_continuation<void> {
 		auto promise = &h.promise();
 		promise->cont_ = this;
 		promise->rq_ = run_queue_from_env(execution::get_env(receiver_));
+#ifndef LIBASYNC_CUSTOM_PLATFORM
+		// Like resumptions, the start runs on the coroutine's run queue.
+		// Without a run queue, the coroutine runs inline.
+		if(promise->rq_ && !promise->rq_->immediately_runnable()) {
+			rqi_.setup([] (run_queue_item *base) {
+				auto self = frg::container_of(base, &result_operation::rqi_);
+				self->run_();
+			});
+			promise->rq_->post(&rqi_);
+			return;
+		}
+#endif
+		run_();
+	}
+
+private:
+	void run_() {
+		auto h = s_.h_;
+		auto promise = &h.promise();
 		h.resume();
 		auto cfp = promise->cfp_.exchange(coroutine_cfp::past_start, std::memory_order_relaxed);
 		if(cfp == coroutine_cfp::past_suspend) {
@@ -370,7 +411,6 @@ struct result_operation<void, R> final : private result_continuation<void> {
 		}
 	}
 
-private:
 	void resume() override {
 		async::execution::set_value(receiver_);
 	}
@@ -378,6 +418,9 @@ private:
 private:
 	result<void> s_;
 	R receiver_;
+#ifndef LIBASYNC_CUSTOM_PLATFORM
+	run_queue_item rqi_;
+#endif
 };
 
 template<typename T, typename R>

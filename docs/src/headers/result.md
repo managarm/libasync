@@ -7,6 +7,9 @@
 `result` is a generic coroutine promise and sender type. It it used for coroutines
 for which you need to await the result of.
 
+The coroutine body runs on the run queue of the receiver's environment (or on the
+thread's default run queue). Without a run queue, the body always starts inline.
+
 ## Prototype
 
 ```cpp

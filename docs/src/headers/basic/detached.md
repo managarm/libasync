@@ -3,6 +3,8 @@
 `detached` is a coroutine type used for detached coroutines. Detached coroutines
 cannot be awaited and they do not suspend the coroutine that started them.
 
+Calling a `detached` coroutine starts it on the thread's default run queue.
+
 `detach` and `detach_with_allocator` are functions that take a sender and run them
 as if they were a detached coroutine. `detach` is a wrapper around `detach_with_allocator`
 that uses `operator new`/`operator delete` for allocating memory. The allocator
