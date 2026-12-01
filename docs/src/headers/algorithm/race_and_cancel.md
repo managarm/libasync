@@ -6,6 +6,9 @@ starts all of them concurrently, and cancels the remaining ones when one finishe
 **Note:** `race_and_cancel` does not guarantee that only one sender completes
 without cancellation.
 
+The senders are started in the order of the functors. Any side effect that a sender
+performs synchronously in its `start()` happens before the next sender is started.
+
 ## Prototype
 
 ```cpp

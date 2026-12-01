@@ -182,12 +182,17 @@ TEST(RunQueue, ReadySenderStillResumesFromLoop) {
 	test_queue rq;
 	default_queue_guard dqg{&rq};
 
-	int iterations = 0;
 	int out = 0;
-	async::run(await_ready_value(&out), test_io_service{&rq, &iterations});
+	auto outer = [] (int *out) -> async::result<void> {
+		// Starts inline since the queue is running, up to the co_await.
+		async::detach(await_ready_value(out));
+		// Even a synchronously completing sender resumes the coroutine from the loop.
+		EXPECT_EQ(*out, 0);
+		co_return;
+	};
+	int iterations = 0;
+	async::run(outer(&out), test_io_service{&rq, &iterations});
 	EXPECT_EQ(out, 42);
-	// Even a synchronously completing sender resumes the coroutine from the loop.
-	EXPECT_EQ(iterations, 1);
 }
 
 TEST(RunQueue, EventRaiseDefersResumeToQueue) {
@@ -202,6 +207,9 @@ TEST(RunQueue, EventRaiseDefersResumeToQueue) {
 		*done = true;
 	};
 	async::detach(waiter(ev, &done));
+	// Let the waiter start and block on the event.
+	rq.run_iteration();
+	EXPECT_FALSE(done);
 
 	ev.raise();
 	// The waiter must be resumed by the run queue, not from raise().
@@ -261,4 +269,50 @@ TEST(RunQueue, UnboundThreadResumesInline) {
 	int out = 0;
 	async::run(await_ready_value(&out));
 	EXPECT_EQ(out, 42);
+}
+
+namespace {
+
+async::result<void> record(std::vector<int> *order, int id) {
+	order->push_back(id);
+	co_return;
+}
+
+async::detached record_detached(std::vector<int> *order, int id) {
+	order->push_back(id);
+	co_return;
+}
+
+} // namespace
+
+TEST(RunQueue, StartOutsideLoopIsPostedInOrder) {
+	test_queue rq;
+	default_queue_guard dqg{&rq};
+
+	std::vector<int> order;
+	async::detach(record(&order, 1));
+	record_detached(&order, 2);
+	async::detach(record(&order, 3));
+	// Nothing runs before the queue is drained, and starts keep their order.
+	EXPECT_TRUE(order.empty());
+	EXPECT_TRUE(rq.check());
+	rq.run_iteration();
+	EXPECT_EQ(order, (std::vector<int>{1, 2, 3}));
+}
+
+TEST(RunQueue, StartInsideLoopRunsInline) {
+	test_queue rq;
+	default_queue_guard dqg{&rq};
+
+	std::vector<int> order;
+	auto outer = [] (std::vector<int> *order) -> async::result<void> {
+		async::detach(record(order, 1));
+		record_detached(order, 2);
+		order->push_back(3);
+		co_await record(order, 4);
+		order->push_back(5);
+	};
+	int iterations = 0;
+	async::run(outer(&order), test_io_service{&rq, &iterations});
+	EXPECT_EQ(order, (std::vector<int>{1, 2, 3, 4, 5}));
 }

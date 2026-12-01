@@ -499,9 +499,40 @@ struct detached {
 			return {};
 		}
 
+#ifndef LIBASYNC_CUSTOM_PLATFORM
+		auto initial_suspend() {
+			// Like resumptions, the start runs on the coroutine's run queue.
+			// Without a run queue, the coroutine runs inline.
+			struct awaiter : run_queue_item {
+				awaiter(run_queue *rq)
+				: rq_{rq} { }
+
+				bool await_ready() {
+					return !rq_ || rq_->immediately_runnable();
+				}
+
+				void await_suspend(corons::coroutine_handle<> h) {
+					h_ = h;
+					setup([] (run_queue_item *base) {
+						auto self = static_cast<awaiter *>(base);
+						self->h_.resume();
+					});
+					rq_->post(this);
+				}
+
+				void await_resume() { }
+
+			private:
+				run_queue *rq_;
+				corons::coroutine_handle<> h_;
+			};
+			return awaiter{rq_};
+		}
+#else
 		corons::suspend_never initial_suspend() {
 			return {};
 		}
+#endif // LIBASYNC_CUSTOM_PLATFORM
 
 		corons::suspend_never final_suspend() noexcept {
 			return {};
